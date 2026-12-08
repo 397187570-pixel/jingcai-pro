@@ -171,11 +171,107 @@
     return true;
   }
 
+  // ===== 自我学习：加载 recommend_audit.py 归因写回的概率校准规则 =====
+  // 每条规则带 feature/bucket/lift：当 scored 行命中该特征桶时，对推荐边概率施加
+  // 有界校准偏移（= 历史该桶实际命中率 − 模型预测均值 × 证据权重），并重算 EV。
+  // 诚实原则：lift 来自样本内重放，如实标注 significance；市场有效，非稳定 edge。
+  function bucketOf(row, feature) {
+    var res = row.res || {}, jc = row.jcArr || [], ev = res.ev || [], p = res.p || [];
+    if (!p.length) return null;
+    var i = argmax(p);
+    if (feature === 'prob_bucket') {
+      var v = p[i];
+      return v < 0.30 ? 'p<30' : v < 0.40 ? 'p30~40' : v < 0.50 ? 'p40~50' : v < 0.60 ? 'p50~60' : 'p>60';
+    }
+    if (feature === 'odds_bucket') {
+      var o = jc[i];
+      return o < 2 ? 'odds<2' : o < 2.5 ? 'odds2~2.5' : o < 3.5 ? 'odds2.5~3.5' : o < 5 ? 'odds3.5~5' : 'odds>5';
+    }
+    if (feature === 'ev_bucket') {
+      var e = ev[i];
+      return e <= -0.15 ? 'ev<=-15' : e <= -0.08 ? 'ev-15~-8' : e <= -0.03 ? 'ev-8~-3' : e <= 0 ? 'ev-3~0' : e <= 0.05 ? 'ev0~5' : 'ev>5';
+    }
+    // 其余维度（divergence/clv/model）在 applyTo 行层难以稳定判定，仅登记展示，不施加
+    return null;
+  }
+  // 把所有学习规则合并成【单一】校准 rule：
+  // 对当前行，每个 feature 维度基于【原始行】只判定一次桶、查表取 lift，
+  // 全部维度求和后统一封顶 ±8pp 一次性施加。避免逐条 apply 改行导致同维度被重复施加。
+  var LEARNED_RULE_ID = 'LR_self_learning_calibration';
+  function compileLearnedBundle(rules) {
+    // 索引：feature -> { bucket -> rule }
+    var idx = {};
+    rules.forEach(function (lr) {
+      if (!lr || !lr.enabled || !lr.lift || !lr.feature || !lr.bucket) return;
+      if (!idx[lr.feature]) idx[lr.feature] = {};
+      // 同 feature+bucket 只保留证据最强的一条（significant>directional>weak>noise）
+      var rank = { significant: 4, directional: 3, weak: 2, noise: 1 };
+      var prev = idx[lr.feature][lr.bucket];
+      if (!prev || (rank[lr.significance] || 0) > (rank[prev.significance] || 0)) idx[lr.feature][lr.bucket] = lr;
+    });
+    return {
+      id: LEARNED_RULE_ID, enabled: true, significance: 'mixed',
+      gainPP: null, detail: '自我学习概率校准：多特征桶样本内偏移加权求和（封顶±8pp），市场有效、非稳定edge',
+      apply: function (row) {
+        var p = (row.res && row.res.p) ? row.res.p.slice() : null;
+        if (!p || p.length !== 3) return null;
+        var totalLift = 0, tags = [], hitRules = [];
+        // 全部基于【原始 p/jc/ev】判定，不受任何中间修改影响
+        Object.keys(idx).forEach(function (feature) {
+          var b = bucketOf(row, feature);
+          if (!b) return;
+          var lr = idx[feature][b];
+          if (!lr) return;
+          totalLift += lr.lift;
+          hitRules.push({ id: lr.id, significance: lr.significance, calib: lr.calib });
+          tags.push('学习校准:' + feature + '[' + b + ']' + (lr.lift >= 0 ? '+' : '') + (lr.lift * 100).toFixed(1) + 'pp(' + lr.significance + ')');
+        });
+        if (!hitRules.length) return null;
+        totalLift = Math.max(-0.08, Math.min(0.08, totalLift)); // 统一封顶
+        var i = argmax(p);
+        var np = p.slice();
+        np[i] = Math.max(0.01, Math.min(0.98, np[i] + totalLift));
+        var others = [0, 1, 2].filter(function (k) { return k !== i; });
+        var so = np[others[0]] + np[others[1]];
+        if (so > 0) {
+          np[others[0]] *= (1 - np[i]) / so;
+          np[others[1]] *= (1 - np[i]) / so;
+        }
+        var be = (row.res && row.res.breakeven) || [1 / row.jcArr[0], 1 / row.jcArr[1], 1 / row.jcArr[2]];
+        var ev = [np[0] - be[0], np[1] - be[1], np[2] - be[2]];
+        return {
+          p: np, ev: ev,
+          tag: tags.join(' '),
+          metaShift: { lift: totalLift, rules: hitRules }
+        };
+      }
+    };
+  }
+  var learnedLoaded = false;
+  function loadLearned() {
+    if (learnedLoaded) return Promise.resolve(true);
+    var cands = ['js/engine/learned_rules.json', './js/engine/learned_rules.json', 'jingcai-pro/js/engine/learned_rules.json'];
+    function tryFetch(i) {
+      if (i >= cands.length) return Promise.resolve(false);
+      return fetch(cands[i]).then(function (r) { if (!r.ok) throw 0; return r.json(); })
+        .then(function (j) {
+          if (j && Array.isArray(j.rules)) {
+            register(compileLearnedBundle(j.rules));
+            learnedLoaded = true;
+          }
+          return true;
+        }).catch(function () { return tryFetch(i + 1); });
+    }
+    return tryFetch(0);
+  }
+
   var api = {
     RULES: RULES,
     WATCHLIST: WATCHLIST,
     applyTo: applyTo,
     register: register,
+    loadLearned: loadLearned,
+    bucketOf: bucketOf,
     getRule: function (id) { return RULES.find(function (r) { return r.id === id; }) || null; }
   };
   if (typeof module !== 'undefined' && module.exports) {

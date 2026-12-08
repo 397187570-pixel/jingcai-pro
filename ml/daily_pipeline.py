@@ -60,6 +60,13 @@ except Exception:
     full_collect = None
     full_settle = None
 
+# AI 串关推荐复盘审计 + 自我学习（赛前赔率重放 → 逐腿结算 → 归因 → 写回校准规则）
+# 隔离导入，绝不拖垮主校准
+try:
+    from recommend_audit import main as recommend_audit_main
+except Exception:
+    recommend_audit_main = None
+
 SPORT_URL = ("https://webapi.sporttery.cn/gateway/uniform/football/"
              "getUniformMatchResultV1.qry")
 HISTORY_PATH = os.path.join(HERE, "data", "history_matches.json")
@@ -131,6 +138,7 @@ def main():
     ap.add_argument('--no-eu', action='store_true', help='跳过国际赔率回填（方案 B）')
     ap.add_argument('--no-snap', action='store_true', help='跳过赔率时间序列快照采集（方向一）')
     ap.add_argument('--no-full', action='store_true', help='跳过竞彩全玩法赔率落库')
+    ap.add_argument('--no-audit', action='store_true', help='跳过 AI 串关推荐复盘审计+自我学习')
     args = ap.parse_args()
 
     today = datetime.date.today()
@@ -218,6 +226,24 @@ def main():
                 print("  ⚠️ 全玩法采集模块不可用，跳过")
         except Exception as e:
             print(f"  ⚠️ 全玩法采集异常(已隔离，不影响校准): {e}")
+
+    # 1.8 AI 串关推荐复盘审计 + 自我学习：赛前赔率重放 → 逐腿结算 → 归因 → 写回校准规则。
+    #     服务端全设备一致；完全隔离，任何异常都不影响主校准。
+    if not args.no_audit:
+        print(f"\n[1.8/3] AI 串关推荐复盘审计 + 自我学习...")
+        try:
+            if recommend_audit_main:
+                import sys as _sys
+                _old_argv = _sys.argv
+                _sys.argv = ['recommend_audit.py']  # 全量重放；避免继承管道参数
+                try:
+                    recommend_audit_main()
+                finally:
+                    _sys.argv = _old_argv
+            else:
+                print("  ⚠️ 审计模块不可用，跳过")
+        except Exception as e:
+            print(f"  ⚠️ 推荐审计异常(已隔离，不影响校准): {e}")
 
     # 2. 校准（完整累计样本）
     print(f"\n[2/3] 在完整累计样本({len(old)} 场)上重算校准表...")

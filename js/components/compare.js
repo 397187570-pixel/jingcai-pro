@@ -127,6 +127,8 @@
           if (sumEl) sumEl.innerHTML = hint;
           if (top5El) top5El.innerHTML = '';
           if (parlayEl) parlayEl.innerHTML = '';
+          var auditEl = document.getElementById('compareAudit');
+          if (auditEl) auditEl.innerHTML = '<div class="empty-hint">该日期无重放推荐记录</div>';
           setStatus('📭 ' + esc(dateStr) + ' 无已结算样本', true);
           return;
         }
@@ -157,6 +159,8 @@
 
         if (top5El) top5El.innerHTML = renderTop5Table(top5);
         if (parlayEl) parlayEl.innerHTML = renderParlayCompare(scored, byKey);
+        // 推荐复盘归因面板（服务端重放审计 + 自我学习规则），异步加载独立数据
+        renderAuditPanel(dateStr);
 
         // ---------- 汇总 ----------
         var top5Hit = top5.filter(function (r) { return r.hit; }).length;
@@ -269,6 +273,89 @@
       '<div class="cmp-combo ' + comboCls + '">' + comboTxt + '</div>' +
       '<div class="parlay-note">组合 EV 为样本内历史拟合（乐观），真实价值 ROI≈−4.8%；本页仅验证方向命中，不构成盈利保证。</div>' +
     '</div>';
+  }
+
+  /* ---------- 推荐复盘归因 + 自我学习面板（服务端重放审计） ---------- */
+  var SIDE_ZH = { h: '主胜', d: '平', a: '客胜' };
+  function auditBucket(leg) {
+    // 与 recommend_audit.py::_bucketize 对齐（prob 桶）
+    var p = leg.prob || 0;
+    return p < 0.30 ? 'p<30' : p < 0.40 ? 'p30~40' : p < 0.50 ? 'p40~50' : p < 0.60 ? 'p50~60' : 'p>60';
+  }
+  function renderAuditPanel(dateStr) {
+    var el = document.getElementById('compareAudit');
+    if (!el) return;
+    el.innerHTML = '<div class="empty-hint">⏳ 加载推荐复盘归因…</div>';
+    var v = window.APP_VERSION || '';
+    Promise.all([
+      fetch('ml/data/recommend_audit_summary.json?v=' + v).then(function (r) { return r.ok ? r.json() : null; }),
+      fetch('ml/data/recommend_audit_legs.json?v=' + v).then(function (r) { return r.ok ? r.json() : null; }),
+      fetch('js/engine/learned_rules.json?v=' + v).then(function (r) { return r.ok ? r.json() : null; })
+    ]).then(function (rs) {
+      var sum = rs[0], legsDoc = rs[1], learned = rs[2];
+      if (!sum || !legsDoc) { el.innerHTML = '<div class="empty-hint">暂无审计数据（请先运行每日管道）</div>'; return; }
+      var legs = legsDoc.legs || [];
+      var dayLegs = legs.filter(function (l) { return l.date === dateStr; });
+      var h = '';
+      // 顶部：全局审计概览
+      h += '<div class="pa-note" style="margin-bottom:12px;">📊 <b>服务端重放审计</b>：用赛前赔率以同一套算法重放推荐，再用赛果逐腿结算（全设备一致、可复现）。' +
+        '覆盖 <b>' + sum.n_legs + '</b> 条推荐腿 / <b>' + sum.n_parlays + '</b> 组串关；基准命中率 <b>' + pct(sum.baseHitRate) +
+        '</b>；整串命中率 <b>' + pct(sum.parlay_hit_rate) + '</b>。' +
+        '<span style="color:var(--text-muted);">（历史无单场全玩法赔率，重放仅 HAD 三项；日期按竞彩编号日近似销售日）</span></div>';
+      // 当日逐腿命中/未中
+      h += '<div class="section-head" style="margin:4px 0 8px;"><span class="sh-bar"></span><span class="sh-title">' +
+        esc(dateStr) + ' 当日推荐腿结算</span><span class="sh-sub">' + dayLegs.length + ' 条</span></div>';
+      if (!dayLegs.length) {
+        h += '<div class="empty-hint">该日期无重放推荐腿（可能非竞彩销售日或样本不足）</div>';
+      } else {
+        h += '<table class="table"><thead><tr><th>策略</th><th>场次</th><th>推荐项</th><th>模型p</th><th>赔率</th><th>命中</th></tr></thead><tbody>';
+        dayLegs.forEach(function (l) {
+          var sides = (l.sides || []).map(function (s) { return SIDE_ZH[s] || s; }).join('/');
+          h += '<tr><td>' + esc(l.variant || l.type || '') + '</td><td>' + esc(l.teams || l.code || '') +
+            '</td><td>' + esc(sides) + (l.double ? '（双选）' : '') + '</td><td>' + pct(l.prob) +
+            '</td><td>' + (l.jc || 0).toFixed(2) + '×</td><td style="color:' + (l.hit ? 'var(--c-green)' : 'var(--c-red)') + ';">' +
+            (l.hit ? '✅ 中' : '❌ 错') + '</td></tr>';
+        });
+        h += '</tbody></table>';
+      }
+      // 全局错因特征分布（未中腿按 prob 桶统计，找高频失手区间）
+      var wrong = legs.filter(function (l) { return !l.hit; });
+      var bucketCnt = {};
+      wrong.forEach(function (l) { var b = auditBucket(l); bucketCnt[b] = (bucketCnt[b] || 0) + 1; });
+      var topBuckets = Object.keys(bucketCnt).sort(function (a, b) { return bucketCnt[b] - bucketCnt[a]; }).slice(0, 5);
+      h += '<div class="section-head" style="margin:16px 0 8px;"><span class="sh-bar"></span><span class="sh-title">错因特征分布</span><span class="sh-sub">' +
+        wrong.length + ' 条未中腿</span></div>';
+      if (topBuckets.length) {
+        h += '<div style="font-size:12px;line-height:1.9;color:var(--text-secondary);">未中腿 highest 模型概率区间：';
+        h += topBuckets.map(function (b) { return esc(b) + ' <b>' + bucketCnt[b] + '</b> 条'; }).join(' · ');
+        h += '<br><span style="color:var(--text-muted);">概率越低越易错符合预期；真正的"错因"是模型概率与实际命中率的校准偏差（见下方学习规则）。</span></div>';
+      } else {
+        h += '<div class="empty-hint">暂无未中腿</div>';
+      }
+      // 学习规则（写回算法的表现）
+      var rules = (learned && learned.rules) || [];
+      h += '<div class="section-head" style="margin:16px 0 8px;"><span class="sh-bar"></span><span class="sh-title">自我学习 · 校准规则</span><span class="sh-sub">' +
+        rules.length + ' 条已自动写回</span></div>';
+      if (rules.length) {
+        h += '<table class="table"><thead><tr><th>特征桶</th><th>实际命中</th><th>模型预测</th><th>校准偏移</th><th>证据</th><th>施加lift</th></tr></thead><tbody>';
+        rules.slice(0, 12).forEach(function (r) {
+          var calibCls = (r.calib || 0) >= 0 ? 'pos' : 'neg';
+          h += '<tr><td>' + esc(r.feature + '[' + r.bucket + ']') + '</td><td>' + pct(r.hitRate) +
+            '</td><td>' + pct(r.avgPred) + '</td><td class="' + calibCls + '">' +
+            ((r.calib || 0) >= 0 ? '+' : '') + ((r.calib || 0) * 100).toFixed(1) + 'pp</td><td>' +
+            esc(r.significance || '') + ' (n=' + (r.n || 0) + ')</td><td>' +
+            ((r.lift || 0) >= 0 ? '+' : '') + ((r.lift || 0) * 100).toFixed(1) + 'pp</td></tr>';
+        });
+        h += '</tbody></table>';
+        h += '<div class="pa-note" style="margin-top:8px;">⚠️ 校准偏移 = 该桶实际命中率 − 模型预测均值，按证据强度打折后施加（封顶±8pp）。' +
+          '全部规则来自<b>样本内</b>重放归因，市场有效、非样本外验证，不构成稳定盈利系统。</div>';
+      } else {
+        h += '<div class="empty-hint">暂无学习规则</div>';
+      }
+      el.innerHTML = h;
+    }).catch(function () {
+      el.innerHTML = '<div class="empty-hint">加载审计数据失败</div>';
+    });
   }
 
   /* ---------- 初始化：按钮绑定 + 日期框 change 即自动渲染（app.js init 调用） ---------- */

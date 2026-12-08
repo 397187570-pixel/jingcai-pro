@@ -1,0 +1,10 @@
+{
+  "generated_at": "2026-12-08 15:35:41",
+  "method": "历史赛前赔率重放（服务端全设备，HAD 三项，销售日按 matchDate 近似）",
+  "n_legs": 8436,
+  "baseHitRate": 0.7183,
+  "n_rules": 18,
+  "n_parlays": 2812,
+  "parlay_hit_rate": 0.4282,
+  "honesty": "市场有效、系统性+EV不存在；本审计为样本内重放归因，规则证据强度如实标注，非样本外验证，不构成稳定盈利系统。"
+}

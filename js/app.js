@@ -722,6 +722,17 @@ function init() {
   // 这些 JSON 由 ml/build_real_model.py 与 ml/build_eu_history.py 生成（基于 4399 场真实竞彩 + 1157 场欧盘历史）
   loadRecommendModel();
 
+  // 自我学习：异步加载每日归因校准规则（recommend_audit.py 写回），加载完重刷串关/复盘面板
+  if (window.RecommendRules && window.RecommendRules.loadLearned) {
+    window.RecommendRules.loadLearned().then(ok => {
+      if (ok) {
+        const vp = document.getElementById('oddsParlayPanelAi');
+        if (vp && AppState.matches.length && window.OddsParlay) window.OddsParlay.renderParlayPanel(vp, 3, AppState.matches);
+        console.log('[jc] 自我学习校准规则已加载并施加');
+      }
+    });
+  }
+
   // P1+P2：启动赔率时序记录（国内连续、国际节流），为偏差/背离/热度分析积累数据
   initOddsRecording();
 
