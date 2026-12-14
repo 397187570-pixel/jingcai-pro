@@ -74,3 +74,4 @@
 {"date": "2026-12-11", "added": 0, "cumulative_total": 9716, "valid_n": 9716, "brier": 0.0003, "mean_abs_bias": 0.013, "max_bias": 0.0288}
 {"date": "2026-12-12", "added": 0, "cumulative_total": 9716, "valid_n": 9716, "brier": 0.0003, "mean_abs_bias": 0.013, "max_bias": 0.0288}
 {"date": "2026-12-13", "added": 0, "cumulative_total": 9716, "valid_n": 9716, "brier": 0.0003, "mean_abs_bias": 0.013, "max_bias": 0.0288}
+{"date": "2026-12-14", "added": 0, "cumulative_total": 9716, "valid_n": 9716, "brier": 0.0003, "mean_abs_bias": 0.013, "max_bias": 0.0288}
