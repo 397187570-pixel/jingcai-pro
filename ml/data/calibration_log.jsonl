@@ -68,5 +68,4 @@
 {"date": "2026-12-20", "added": 0, "cumulative_total": 9795, "valid_n": 9795, "brier": 0.0003, "mean_abs_bias": 0.0136, "max_bias": 0.0281}
 {"date": "2026-12-21", "added": 5, "cumulative_total": 9837, "valid_n": 9837, "brier": 0.0003, "mean_abs_bias": 0.0128, "max_bias": 0.0278}
 {"date": "2026-12-21", "added": 0, "cumulative_total": 9837, "valid_n": 9837, "brier": 0.0003, "mean_abs_bias": 0.0128, "max_bias": 0.0278}
-{"date": "2026-12-21", "added": 0, "cumulative_total": 9837, "valid_n": 9837, "brier": 0.0003, "mean_abs_bias": 0.0128, "max_bias": 0.0278}
-{"date": "2026-12-21", "added": 0, "cumulative_total": 9837, "valid_n": 9837, "brier": 0.0003, "mean_abs_bias": 0.0128, "max_bias": 0.0278}
+{"date": "2026-12-22", "added": 3, "cumulative_total": 9842, "valid_n": 9842, "brier": 0.0003, "mean_abs_bias": 0.0129, "max_bias": 0.028}
