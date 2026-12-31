@@ -5,7 +5,7 @@
   "cumulative_total": 9890,
   "brier_score": 0.0003,
   "mean_abs_bias": 0.0128,
-  "generated_at": "2026-12-31 12:02",
+  "generated_at": "2026-12-31 11:54",
   "table": [
     {
       "range": "0.3-0.4",
