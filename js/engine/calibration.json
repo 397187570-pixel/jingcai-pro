@@ -1,35 +1,35 @@
 {
   "type": "confidence_calibration",
   "version": "2.0.0-daily",
-  "n_matches": 9890,
-  "cumulative_total": 9890,
+  "n_matches": 9906,
+  "cumulative_total": 9906,
   "brier_score": 0.0003,
-  "mean_abs_bias": 0.0128,
-  "generated_at": "2027-01-01 12:07",
+  "mean_abs_bias": 0.0127,
+  "generated_at": "2027-01-02 13:57",
   "table": [
     {
       "range": "0.3-0.4",
       "predicted": 0.3766,
-      "actual": 0.3895,
-      "count": 1502
+      "actual": 0.389,
+      "count": 1504
     },
     {
       "range": "0.4-0.5",
       "predicted": 0.4475,
-      "actual": 0.4455,
-      "count": 3192
+      "actual": 0.4456,
+      "count": 3198
     },
     {
       "range": "0.5-0.6",
       "predicted": 0.5485,
-      "actual": 0.5211,
-      "count": 2462
+      "actual": 0.5215,
+      "count": 2466
     },
     {
       "range": "0.6-0.7",
       "predicted": 0.6468,
-      "actual": 0.6502,
-      "count": 1701
+      "actual": 0.651,
+      "count": 1705
     },
     {
       "range": "0.7-0.8",
